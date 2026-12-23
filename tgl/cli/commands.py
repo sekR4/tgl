@@ -1483,9 +1483,9 @@ def timezone(ctx, tz, default):
         click.echo("Successfully restored the timezone to Toggl's setting")
         exit()
 
-    if tz:
-        if tz not in pendulum.timezones and tz != "local":
-            click.echo("Invalid timezone!", color="red")
+    if tz is not None:
+        if tz != "local" and tz not in pendulum.timezones():
+            click.echo(f"Invalid timezone: {tz!r}.", err=True)
             exit(1)
 
         config.timezone = tz
@@ -1493,10 +1493,10 @@ def timezone(ctx, tz, default):
         click.echo("Timezone successfully set to '{}'".format(tz))
         exit()
 
-    if not hasattr(config, "tz"):
+    if not config.tz:
         click.echo("Current timezone: ==Toggl's default setting==")
     else:
-        click.echo("Current timezone: {}".format(config.timezone))
+        click.echo("Current timezone: {}".format(config.tz))
 
 
 cmd_help = """Shell completion for tgl command

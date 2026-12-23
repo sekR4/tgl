@@ -20,6 +20,7 @@ For new releases, see the [GitHub releases](https://github.com/sekR4/tgl/release
 * An exhausted hourly request quota is reported as such, with the time until it resets, instead of as missing Premium functionality. The exit code is 10 instead of 42.
 * `--verbose`, `--debug` and file logging produce output again. API tokens and passwords are masked in it.
 * `--quiet` also silences errors, including those about wrong parameters. The exit code still reports them. Questions that need an answer stay visible.
+* `tgl config timezone` accepts time zone names and `local`, and can show the saved setting without contacting Toggl.
 * An invalid config file is reported with the line number instead of the line itself, which could contain the API token.
 
 ## [4.0.1](https://github.com/AuHau/toggl-cli/compare/v4.0.0...v4.0.1) (2025-11-02)
