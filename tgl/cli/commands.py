@@ -3,7 +3,6 @@ import traceback
 import webbrowser
 import os
 import time
-from functools import reduce
 
 import click
 import click_completion
@@ -335,21 +334,19 @@ def entry_sum(ctx, use_reports, today, show_total, **conditions):
     entries = get_entries(ctx, use_reports, **conditions)
     sums_per_day = get_times_based_on_days(entries, config)
 
-    if show_total:
-        sums_per_day.insert(0, ["total", reduce((lambda x, y: x + y), [duration for _, duration in sums_per_day])])
-
     table = PrettyTable()
     table.field_names = [click.style("Day", **theme.header), click.style("Total time", **theme.header)]
     table.border = False
     table.align = "l"
 
-    for date, duration in sums_per_day:
-        if date == pendulum.today().format(config.date_format):
-            date = "today"
-        elif date == (pendulum.today() - pendulum.duration(days=1)).format(config.date_format):
-            date = "yesterday"
+    if show_total:
+        table.add_row(["total", helpers.format_duration(sum(duration for _, duration in sums_per_day))])
 
-        table.add_row([date, helpers.format_duration(duration)])
+    today_date = pendulum.today().date()
+    labels = {today_date: "today", today_date.subtract(days=1): "yesterday"}
+    for day, duration in sums_per_day:
+        label = labels.get(day.date()) or day.format(config.date_format)
+        table.add_row([label, helpers.format_duration(duration)])
     click.echo(table)
 
 
@@ -381,7 +378,7 @@ def entry_goal(ctx, goal, timeoff, no_notification, **conditions):
 
     conditions["start"] = pendulum.today()
     conditions["stop"] = pendulum.tomorrow()
-    today = pendulum.today().format(config.date_format)
+    today = conditions["start"].date()
     goal = helpers.parse_duration_string(goal)
 
     if goal is False:
@@ -392,8 +389,7 @@ def entry_goal(ctx, goal, timeoff, no_notification, **conditions):
         entities = get_entries(ctx, False, **conditions)
         sums_per_day = get_times_based_on_days(entities, config)
 
-        # Today have to be first otherwise there is nothing recorded today
-        if today != sums_per_day[0][0]:
+        if today != sums_per_day[0][0].date():
             time_passed = 0
         else:
             time_passed = sums_per_day[0][1]
@@ -417,22 +413,17 @@ def entry_goal(ctx, goal, timeoff, no_notification, **conditions):
 
 
 def get_times_based_on_days(entries, config):
-    """sums the passed time grouped by days"""
-
-    def reducer(previous, current):
-        duration = current.duration
+    """Return totals by local calendar day, newest first."""
+    days = {}
+    for entry in entries:
+        duration = entry.duration
         if duration < 0:
             duration = pendulum.now(tz=config.tz).int_timestamp + duration
 
-        date = current.start.in_timezone(config.tz).format(config.date_format)
-        if date in previous:
-            previous[date] = previous[date] + duration
-        else:
-            previous[date] = duration
-        return previous
+        day = entry.start.in_timezone(config.tz).start_of("day")
+        days[day] = days.get(day, 0) + duration
 
-    days = reduce(reducer, entries, dict()).items()
-    return sorted(days, key=lambda day: day[0], reverse=True)
+    return sorted(days.items(), reverse=True)
 
 
 @cli.command("rm", short_help="delete a time entry")

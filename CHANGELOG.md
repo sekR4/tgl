@@ -21,6 +21,7 @@ For new releases, see the [GitHub releases](https://github.com/sekR4/tgl/release
 * `--verbose`, `--debug` and file logging produce output again. API tokens and passwords are masked in it.
 * `--quiet` also silences errors, including those about wrong parameters. The exit code still reports them. Questions that need an answer stay visible.
 * An invalid config file is reported with the line number instead of the line itself, which could contain the API token.
+* `tgl sum` orders days newest first, even across a year boundary or with a custom date format.
 
 ## [4.0.1](https://github.com/AuHau/toggl-cli/compare/v4.0.0...v4.0.1) (2025-11-02)
 
