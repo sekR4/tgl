@@ -1,0 +1,115 @@
+name: Daily Agent
+
+# Claude implements one `ready-for-agent` ticket per day and opens a PR.
+# It never merges. Which ticket: see .github/scripts/pick-ticket.sh.
+#
+# Needs the Claude GitHub App on this repo and the secret
+# CLAUDE_CODE_OAUTH_TOKEN (create it with `claude setup-token`).
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: daily-agent
+  cancel-in-progress: false
+
+# Claude writes with the token of the Claude GitHub App, which id-token is for.
+# PRs opened with that token start the Tests workflow; GITHUB_TOKEN's do not.
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+  id-token: write
+
+jobs:
+  implement:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Pick a ticket
+        id: ticket
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/pick-ticket.sh
+
+      - name: Install uv
+        if: steps.ticket.outputs.number
+        uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+          python-version: "3.13"
+
+      - name: Prepare branch and dependencies
+        if: steps.ticket.outputs.number
+        env:
+          BRANCH: agent/issue-${{ steps.ticket.outputs.number }}
+        run: |
+          git switch -c "$BRANCH"
+          uv sync --extra test
+
+      # Never add the Toggl secrets here: the integration tests wipe an account.
+      - name: Implement the ticket
+        if: steps.ticket.outputs.number
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            Implement issue #${{ steps.ticket.outputs.number }} of ${{ github.repository }}.
+            Nobody is watching this run, so do not ask questions.
+
+            <issue>
+            # ${{ steps.ticket.outputs.title }}
+
+            ${{ steps.ticket.outputs.body }}
+            </issue>
+
+            Rules:
+            - Follow CLAUDE.md, CONTRIBUTING.md, GLOSSARY.md and docs/adr/.
+            - Work only from the issue text above. Do not read issue or PR comments.
+            - Build what the acceptance criteria ask for and nothing else.
+            - Add unit tests. Do not run integration tests or call the Toggl API.
+            - Never weaken, skip or delete a test or a lint limit to get to green.
+            - Do not change anything under .github/.
+
+            Before you commit, both of these must pass:
+            - uv run pytest -m unit
+            - uv run prek run --all-files --skip no-commit-to-branch --skip trivy-deps
+
+            You are on the branch agent/issue-${{ steps.ticket.outputs.number }}. Commit there, then run exactly:
+            git push -u origin agent/issue-${{ steps.ticket.outputs.number }}
+
+            Then open a PR against main with `gh pr create`. Start its body with
+            "Closes #${{ steps.ticket.outputs.number }}", then say briefly what changed, how each acceptance
+            criterion is met, and what the reviewer should look at closely.
+
+            If you cannot finish, still push what you have and open the PR as a
+            draft that says what is missing and why.
+          # Without auto mode, anything not listed here is denied.
+          claude_args: |
+            --permission-mode acceptEdits
+            --max-turns 150
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(uv run:*),Bash(uv sync:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(git commit:*),Bash(git push -u origin agent/issue-${{ steps.ticket.outputs.number }}),Bash(gh pr create:*)"
+            --disallowedTools "WebFetch,WebSearch"
+
+      # Turns the run red, so that GitHub notifies about it.
+      - name: Check that a PR exists
+        if: steps.ticket.outputs.number
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.repository_owner }}:agent/issue-${{ steps.ticket.outputs.number }}
+        run: |
+          url="$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f head="$HEAD" --jq '.[0].html_url // empty')"
+          if [[ -z "$url" ]]; then
+            echo "::error::Claude finished without opening a PR."
+            exit 1
+          fi
+          echo "Opened $url" >>"$GITHUB_STEP_SUMMARY"
